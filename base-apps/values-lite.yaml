@@ -1,0 +1,55 @@
+---
+# =============================================================================
+# lite = a minimal STANDALONE lab
+# =============================================================================
+# For people who want the GitOps loop without the full suite. Selected by
+# `argocd_env: "lite"` in myLab/00-kubeSetup/vars/k8s.yml: the playbook then
+# registers the cluster as `lite`, and the base-apps ApplicationSet loads this
+# file on top of values.yaml.
+#
+# Runs: Argo CD (installed by Ansible), Argo Rollouts, a slim
+# kube-prometheus-stack (Prometheus + Grafana) and the php-apache HPA demo.
+# Roughly 2 vCPU / 4 GB.
+#
+# Why not `dev`: values-dev.yaml is a SPOKE overlay. It turns Grafana off (the
+# hub's Grafana reads it), carries the "-dev" suffix, and only disables Vault,
+# so everything else would still install.
+#
+# Nothing here affects prod or dev: this file is loaded only for a cluster
+# registered under the name `lite`, which the hub never is.
+# =============================================================================
+
+# Standalone: the only cluster its Argo CD manages, so no suffix is needed.
+# Do not register a lite cluster on another hub, and do not register spokes on
+# it (they would receive this domain through the ApplicationSet parameter).
+appNameSuffix: ""
+
+clusterName: lite
+
+global:
+  # Fallback for a local `helm template` only. On a real install the
+  # ApplicationSet passes `global_dns_name` from vars/k8s.yml as a parameter,
+  # which wins, so the domain is chosen in one place.
+  dnsName: prod.lab
+
+# The allow-list: ONLY these catalog entries render (still subject to
+# `enabled`). Anything added to the catalog later stays off here.
+onlyApps:
+  - argo-rollouts
+  - kube-prometheus-stack
+  - php-apache
+
+charts:
+  kube-prometheus-stack:
+    extraValues:
+      alertmanager:
+        enabled: false
+      prometheus:
+        prometheusSpec:
+          retention: 2d
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 1Gi}
+      grafana:
+        # The catalog points Grafana at Tempo and Loki, which lite does not run.
+        additionalDataSources: []

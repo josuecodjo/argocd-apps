@@ -91,9 +91,18 @@ clusterName: prod
 # `helm template` wants. Only the ApplicationSet should ever set it.
 renderedForCluster: ""
 
-# Ingress suffix for every component that exposes a UI. Overridden at bootstrap
-# time by Ansible, which passes its own `global_dns_name` as a Helm parameter, so
-# this value and the Argo CD host always come from the same variable.
+# Optional allow-list of charts/apps keys. Unset (the default, and in every
+# hub/spoke overlay): render every entry with `enabled: true`. Set (only
+# values-lite.yaml does): render ONLY the listed entries, still subject to
+# `enabled`. A minimal cluster tracking this repo at HEAD then never picks up a
+# component added to the catalog later.
+onlyApps: []
+
+# Ingress suffix for every component that exposes a UI. Each cluster's
+# values-<cluster>.yaml sets it, and it must match `global_dns_name` in
+# myLab/00-kubeSetup/vars/k8s.yml (the Argo CD host) by hand. Exception: on a
+# `lite` install the ApplicationSet passes `global_dns_name` as a Helm
+# parameter, so the two cannot drift there.
 # Referenced from `templatedValues` entries below as {{ .Values.global.dnsName }}.
 global:
   dnsName: home.lab

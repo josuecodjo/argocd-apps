@@ -9,14 +9,17 @@
 
    An empty renderedForCluster means a local `helm template`, where there is no
    cluster to check against, so the guard is inert and local rendering is
-   unchanged. Only the ApplicationSet sets it. */}}
+   unchanged. Only the ApplicationSet sets it.
+
+   The range below also honours .Values.onlyApps, an optional allow-list
+   (values-lite.yaml only). Unset, every enabled entry renders. */}}
 {{- if and .Values.renderedForCluster (ne .Values.renderedForCluster .Values.clusterName) }}
 {{-   fail (printf "base-apps: refusing to render for cluster %q because clusterName is %q. Create base-apps/values-%s.yaml with `clusterName: %s` and `appNameSuffix: \"-%s\"` (only the hub keeps appNameSuffix empty). Without it every child Application would be named identically to the hub's and the two root apps would fight over them."
         .Values.renderedForCluster .Values.clusterName
         .Values.renderedForCluster .Values.renderedForCluster .Values.renderedForCluster) }}
 {{- end }}
 {{- range $appName, $app := .Values.charts }}
-{{- if $app.enabled }}
+{{- if and $app.enabled (or (not $.Values.onlyApps) (has $appName $.Values.onlyApps)) }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
