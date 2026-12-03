@@ -1,0 +1,13 @@
+---
+# The in-cluster telemetry pipeline. See README.md in this directory.
+# shop-slo-rules.yaml and observed-shop-dashboard.yaml are GENERATED from
+# myLab/07-observed-shop by scripts/render-k8s.sh: edit them there.
+resources:
+  - rbac.yaml
+  - instrumentation.yaml
+  - collector-gateway.yaml
+  - collector-agent.yaml
+  - monitoring.yaml
+  - ingress.yaml
+  - shop-slo-rules.yaml
+  - observed-shop-dashboard.yaml

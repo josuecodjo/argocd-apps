@@ -1,0 +1,42 @@
+---
+# Loki, single binary on the filesystem: logs. The collectors push OTLP to
+# loki.observability:3100/otlp; trace_id and severity_text arrive as structured
+# metadata, which is what the Grafana trace <-> log links query.
+deploymentMode: SingleBinary
+loki:
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2024-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index: {prefix: index_, period: 24h}
+  limits_config:
+    allow_structured_metadata: true
+    volume_enabled: true
+    retention_period: 168h
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+singleBinary:
+  replicas: 1
+  persistence:
+    size: 10Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 2Gi}
+# Simple-scalable components off: single binary only.
+backend: {replicas: 0}
+read: {replicas: 0}
+write: {replicas: 0}
+# Lab footprint: no memcached caches, no canary, no test pod, no gateway.
+chunksCache: {enabled: false}
+resultsCache: {enabled: false}
+lokiCanary: {enabled: false}
+test: {enabled: false}
+gateway: {enabled: false}

@@ -1,0 +1,29 @@
+---
+# Prometheus scrapes the gateway twice:
+#   prom-derived (8889)  the RED + service-graph metrics derived from spans
+#   metrics      (8888)  the collector's own health -- who watches the watcher
+# and the agents for their own health.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: otel-gateway
+  namespace: observability
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otel-gateway-collector
+  podMetricsEndpoints:
+    - {port: prom-derived, interval: 15s}
+    - {port: metrics, interval: 30s}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: otel-agent
+  namespace: observability
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otel-agent-collector
+  podMetricsEndpoints:
+    - {port: metrics, interval: 30s}

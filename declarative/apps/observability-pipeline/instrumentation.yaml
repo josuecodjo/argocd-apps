@@ -1,0 +1,34 @@
+---
+# What the Operator injects into a pod annotated
+#   instrumentation.opentelemetry.io/inject-python: "observability/python"
+# (the golden chart writes that annotation when observability.enabled).
+#
+# One cluster-wide definition, referenced as <namespace>/<name>, so no product
+# namespace needs its own copy and the platform changes SDK versions in one place.
+apiVersion: opentelemetry.io/v1alpha1
+kind: Instrumentation
+metadata:
+  name: python
+  namespace: observability
+spec:
+  exporter:
+    # Python's injected SDK speaks OTLP/HTTP: port 4318.
+    endpoint: http://otel-gateway-collector.observability.svc:4318
+  propagators: [tracecontext, baggage]
+  sampler:
+    # Keep every trace at the source. Sampling happens in the gateway, AFTER
+    # the RED metrics are computed, so the metrics stay exact.
+    type: parentbased_always_on
+  python:
+    # Pinned to match the app's opentelemetry-api (1.29.0) and the local dev
+    # image (requirements-dev.txt), so local and cluster behave the same.
+    image: ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-python:0.50b0
+    env:
+      # Logs go to stdout and the agent collects them from /var/log/pods: one
+      # log path for every pod, instrumented or not. Exporting them over OTLP
+      # too would store every line twice.
+      - {name: OTEL_LOGS_EXPORTER, value: none}
+      # RED metrics are derived from spans in the gateway.
+      - {name: OTEL_METRICS_EXPORTER, value: none}
+      - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf}
+      - {name: OTEL_PYTHON_EXCLUDED_URLS, value: "healthz,readyz,version"}

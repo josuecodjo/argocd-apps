@@ -49,11 +49,12 @@
 #
 # WAVE MAP
 #   0  CRD installers            external-secrets, kyverno, kro,
-#                                vault-secrets-operator
+#                                vault-secrets-operator, opentelemetry-operator,
+#                                cloudnative-pg
 #   1  need wave-0 CRDs          kube-prometheus-stack, policy-reporter, kargo,
-#                                argo-rollouts
+#                                argo-rollouts, tempo, loki
 #   2  workloads and CRs         php-apache, ghost, kyverno-policy,
-#                                monitoring-extras
+#                                monitoring-extras, observability-pipeline
 #   3  vault                     LAST on purpose: the chart's readiness probe is
 #                                `vault status`, which fails while Vault is
 #                                sealed or uninitialised. A not-Ready pod never
@@ -252,6 +253,54 @@ charts:
                 - "grafana.{{ .Values.global.dnsName }}"
 
   # ----------------------------------
+  # Category: Observability (traces, logs, derived metrics)
+  # ----------------------------------
+  # The in-cluster telemetry pipeline: the Operator injects the OpenTelemetry
+  # SDK into annotated pods and runs the collectors; Tempo stores traces, Loki
+  # logs; Prometheus (kube-prometheus-stack above) stores the RED metrics the
+  # collector derives from spans. The collectors, the Instrumentation and the
+  # Grafana wiring are the `observability-pipeline` app below (wave 2).
+  # Walkthrough: myLab/07-observed-shop/README.md.
+  opentelemetry-operator:
+    enabled: true
+    wave: 0
+    namespace: opentelemetry-operator-system
+    serverSideApply: true
+    helm:
+      - repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+        targetRevision: 0.130.0
+
+  tempo:
+    enabled: true
+    wave: 1
+    namespace: observability
+    helm:
+      - repoURL: https://grafana.github.io/helm-charts
+        targetRevision: 1.24.4
+
+  loki:
+    enabled: true
+    wave: 1
+    namespace: observability
+    helm:
+      - repoURL: https://grafana.github.io/helm-charts
+        targetRevision: 7.7.0
+
+  # ----------------------------------
+  # Category: Data services
+  # ----------------------------------
+  # Postgres operator. The databases themselves are per product environment
+  # (apps-deploy-argo/platform/data/observed-shop).
+  cloudnative-pg:
+    enabled: true
+    wave: 0
+    namespace: cnpg-system
+    serverSideApply: true
+    helm:
+      - repoURL: https://cloudnative-pg.github.io/charts
+        targetRevision: 0.29.2
+
+  # ----------------------------------
   # Category: CRDs and abstraction
   # ----------------------------------
 
@@ -371,6 +420,18 @@ apps:
     autosync_enabled: false
     path: declarative/apps/vault-demo
     namespace: vault-demo
+    project: default
+
+  # The telemetry pipeline itself: the agent (DaemonSet, logs + k8s metadata)
+  # and gateway (spanmetrics, servicegraph, tail sampling) collectors, the
+  # cluster-wide Python Instrumentation, the OTLP ingress for browser spans,
+  # and the Observed Shop SLO rules and dashboard. Wave 2: needs the Operator's
+  # CRDs (wave 0) and kube-prometheus-stack's (wave 1).
+  observability-pipeline:
+    enabled: true
+    wave: 2
+    path: declarative/apps/observability-pipeline
+    namespace: observability
     project: default
 
   # ServiceMonitors for the Argo CD metrics Services. These live here rather

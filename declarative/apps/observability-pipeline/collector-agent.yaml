@@ -1,0 +1,102 @@
+---
+# The agent: one per node, for LOGS. This is the answer to the "Step 4 wall"
+# in myLab/06-observability: reading /var/log/pods from the host gives you a
+# file path; asking the Kubernetes API (k8sattributes) gives you the workload.
+#
+# Every container's stdout, instrumented or not, takes this one path. For the
+# lines an instrumented app writes with `trace_id=<32 hex> span_id=<16 hex>`
+# (the observed-shop format), the ids are lifted onto the log record itself,
+# which is what makes "Logs for this span" and "View trace" work in Grafana.
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: otel-agent
+  namespace: observability
+spec:
+  mode: daemonset
+  image: otel/opentelemetry-collector-contrib:0.115.1
+  serviceAccount: otel-collector
+  # Reading other pods' log files from the host needs root, read-only.
+  securityContext:
+    runAsUser: 0
+    runAsGroup: 0
+  volumes:
+    - name: varlogpods
+      hostPath: {path: /var/log/pods}
+  volumeMounts:
+    - {name: varlogpods, mountPath: /var/log/pods, readOnly: true}
+  env:
+    - name: K8S_NODE_NAME
+      valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  config:
+    receivers:
+      filelog:
+        include: [/var/log/pods/*/*/*.log]
+        # Not our own logs: a collector that ships its own export errors
+        # through itself amplifies every failure.
+        exclude: [/var/log/pods/observability_otel-*/*/*.log]
+        start_at: end
+        include_file_path: true
+        operators:
+          # CRI format -> body; namespace, pod, uid and container from the path.
+          - type: container
+            id: container
+          # observed-shop (and anything using the same format):
+          #   2026-12-03 00:12:03,883 ERROR [orders] trace_id=<32> span_id=<16> message
+          - type: regex_parser
+            id: trace-context
+            if: 'body matches "trace_id=[0-9a-f]{32} span_id=[0-9a-f]{16}"'
+            parse_from: body
+            regex: '^\S+ \S+ (?P<level>[A-Z]+) \[[^\]]*\] trace_id=(?P<trace_id>[0-9a-f]{32}) span_id=(?P<span_id>[0-9a-f]{16}) '
+            trace:
+              trace_id: {parse_from: attributes.trace_id}
+              span_id: {parse_from: attributes.span_id}
+            severity:
+              parse_from: attributes.level
+          - {type: remove, id: rm-trace-id, if: 'attributes.trace_id != nil', field: attributes.trace_id}
+          - {type: remove, id: rm-span-id, if: 'attributes.span_id != nil', field: attributes.span_id}
+          - {type: remove, id: rm-level, if: 'attributes.level != nil', field: attributes.level}
+
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 80
+        spike_limit_percentage: 20
+      k8sattributes:
+        passthrough: false
+        filter:
+          node_from_env_var: K8S_NODE_NAME   # only this node's pods
+        pod_association:
+          - sources: [{from: resource_attribute, name: k8s.pod.uid}]
+        extract:
+          metadata: [k8s.namespace.name, k8s.pod.name, k8s.deployment.name, k8s.container.name, k8s.node.name]
+          labels:
+            # The golden chart's governance labels: name -> service.name,
+            # si -> service.namespace. The same identity the SDK reports for
+            # spans, so logs and traces of one service line up.
+            - {tag_name: pll.name, key: name, from: pod}
+            - {tag_name: service.namespace, key: si, from: pod}
+      transform/service-name:
+        error_mode: ignore
+        log_statements:
+          - context: resource
+            statements:
+              - set(attributes["service.name"], attributes["pll.name"]) where attributes["pll.name"] != nil
+              - set(attributes["service.name"], attributes["k8s.container.name"]) where attributes["service.name"] == nil
+              - delete_key(attributes, "pll.name")
+      batch: {}
+
+    exporters:
+      otlp/gateway:
+        endpoint: otel-gateway-collector.observability.svc:4317
+        tls: {insecure: true}
+
+    service:
+      pipelines:
+        logs:
+          receivers: [filelog]
+          processors: [memory_limiter, k8sattributes, transform/service-name, batch]
+          exporters: [otlp/gateway]

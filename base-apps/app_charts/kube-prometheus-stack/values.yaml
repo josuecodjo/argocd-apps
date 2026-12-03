@@ -52,7 +52,59 @@ grafana:
   #
   # NOTE this Grafana runs in a POD, so it resolves the spoke host through
   # CoreDNS, not the node's /etc/hosts. See myLab/04-ArgoCD/manual/coredns-custom.yaml.
+  # Exemplars on the default Prometheus datasource: click a dot on a latency
+  # panel, land on the trace in Tempo (uid tempo, below).
+  sidecar:
+    datasources:
+      exemplarTraceIdDestinations:
+        datasourceUid: tempo
+        traceIdLabelName: trace_id
+    # Dashboards from ConfigMaps labelled grafana_dashboard=1 in ANY namespace:
+    # the Observed Shop dashboard lives with the pipeline, in `observability`.
+    dashboards:
+      searchNamespace: ALL
+
   additionalDataSources:
+    # Traces and logs, with the same uids (tempo / loki) and the same
+    # correlation links as myLab/07-observed-shop's local stack, so its
+    # dashboard works unchanged here. "$$" escapes "$" for Grafana provisioning.
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      access: proxy
+      url: http://tempo.observability:3200
+      jsonData:
+        serviceMap: {datasourceUid: prometheus}
+        nodeGraph: {enabled: true}
+        tracesToMetrics:
+          datasourceUid: prometheus
+          spanStartTimeShift: "-10m"
+          spanEndTimeShift: "10m"
+          tags: [{key: service.name, value: service_name}]
+          queries:
+            - name: Request rate
+              query: 'sum by (span_name, status_code) (rate(traces_span_metrics_calls_total{$$__tags}[1m]))'
+            - name: p95 latency (ms)
+              query: 'histogram_quantile(0.95, sum by (le, span_name) (rate(traces_span_metrics_duration_milliseconds_bucket{$$__tags}[1m])))'
+        tracesToLogsV2:
+          datasourceUid: loki
+          spanStartTimeShift: "-2m"
+          spanEndTimeShift: "2m"
+          customQuery: true
+          query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki.observability:3100
+      jsonData:
+        derivedFields:
+          - name: TraceID
+            matcherType: label
+            matcherRegex: trace_id
+            datasourceUid: tempo
+            url: "$${__value.raw}"
+            urlDisplayLabel: View trace
     - name: Prometheus-dev
       type: prometheus
       access: proxy
@@ -83,6 +135,15 @@ kubeEtcd:
 # ---------------------------------------------------------------------------
 prometheus:
   prometheusSpec:
+    # Exemplars: each span-metric point keeps the trace id of a real request.
+    enableFeatures: [exemplar-storage]
+    # Select ServiceMonitors, PodMonitors and PrometheusRules from every
+    # namespace, not only those labelled release=kube-prometheus-stack: the
+    # collector gateway, the observed-shop data services (CloudNativePG,
+    # Redis, RabbitMQ) and the shop's SLO rules live elsewhere.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
     retention: 15d
     retentionSize: 15GiB
 

@@ -1,0 +1,16 @@
+---
+# Tempo, single binary: traces. The collector gateway sends OTLP/gRPC to
+# tempo.observability:4317; Grafana reads tempo.observability:3200.
+tempo:
+  retention: 72h
+  receivers:
+    otlp:
+      protocols:
+        grpc: {endpoint: "0.0.0.0:4317"}
+        http: {endpoint: "0.0.0.0:4318"}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 2Gi}
+persistence:
+  enabled: true
+  size: 10Gi

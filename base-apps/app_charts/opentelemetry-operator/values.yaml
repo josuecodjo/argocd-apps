@@ -1,0 +1,19 @@
+---
+# OpenTelemetry Operator: injects the SDK into annotated pods (Instrumentation)
+# and runs the collectors (OpenTelemetryCollector), both defined in
+# declarative/apps/observability-pipeline.
+manager:
+  # The image for collectors whose CR does not set one. Ours do (contrib, for
+  # spanmetrics/servicegraph/tail_sampling), so this is only the fallback.
+  collectorImage:
+    repository: otel/opentelemetry-collector-contrib
+    tag: 0.115.1
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+# The admission webhook needs a serving certificate: cert-manager is already
+# installed by the Ansible bootstrap.
+admissionWebhooks:
+  certManager:
+    enabled: true

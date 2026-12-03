@@ -1,0 +1,130 @@
+---
+# The gateway: where spans become metrics, and where sampling happens.
+#
+#   instrumented pods ─OTLP─┐
+#   browsers (ingress) ─────┼─► gateway ─► spanmetrics, servicegraph ─► :8889 ─► Prometheus
+#   agent (logs) ───────────┘        └──► tail_sampling ─► Tempo
+#                                    └──► (logs) ───────► Loki
+#
+# Two trace pipelines read the same receiver: one derives the RED metrics from
+# EVERY span, the other samples what is stored. Metrics stay exact whatever the
+# sampling rate.
+#
+# Same image and the same connector settings as myLab/07-observed-shop's local
+# collector, plus the cluster-only dimension k8s.namespace.name. The golden
+# chart's canary analysis queries these labels: keep service.version,
+# service.namespace and k8s.namespace.name as dimensions, or every analysis
+# silently passes on "no data".
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: otel-gateway
+  namespace: observability
+spec:
+  mode: deployment
+  replicas: 1          # tail sampling needs every span of a trace in ONE replica
+  image: otel/opentelemetry-collector-contrib:0.115.1
+  serviceAccount: otel-collector
+  args:
+    feature-gates: connector.servicegraph.virtualNode
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  ports:
+    - {name: prom-derived, port: 8889, protocol: TCP}
+  config:
+    receivers:
+      otlp:
+        protocols:
+          grpc: {endpoint: 0.0.0.0:4317}
+          http:
+            endpoint: 0.0.0.0:4318
+            # storefront-browser spans, posted by the shop's page via the
+            # otel.prod.lab ingress.
+            cors:
+              allowed_origins: ["https://shop-storefront-*.prod.lab"]
+
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 80
+        spike_limit_percentage: 20
+      # Safety net: the Operator already sets k8s.* resource attributes on
+      # injected pods; this fills them in for anything that did not.
+      k8sattributes:
+        passthrough: false
+        pod_association:
+          - sources: [{from: resource_attribute, name: k8s.pod.uid}]
+          - sources: [{from: connection}]
+        extract:
+          metadata: [k8s.namespace.name, k8s.pod.name, k8s.pod.uid, k8s.deployment.name, k8s.node.name]
+      filter/noise:
+        error_mode: ignore
+        traces:
+          span:
+            - 'IsMatch(attributes["url.path"], "^/(healthz|readyz|version)$")'
+            - 'IsMatch(attributes["http.target"], "^/(healthz|readyz|version)$")'
+      # What is STORED. Failed and slow traces are always kept.
+      # sampling_percentage is 100 in the lab so every exemplar dot opens a
+      # trace. Lower it (10-25) to see the cost lever: errors and slow requests
+      # are still kept in full, but a fast exemplar may then point at a trace
+      # that was dropped.
+      tail_sampling:
+        decision_wait: 10s
+        policies:
+          - {name: errors, type: status_code, status_code: {status_codes: [ERROR]}}
+          - {name: slow, type: latency, latency: {threshold_ms: 500}}
+          - {name: baseline, type: probabilistic, probabilistic: {sampling_percentage: 100}}
+      batch: {}
+
+    connectors:
+      spanmetrics:
+        histogram:
+          explicit:
+            buckets: [10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2s, 3s, 5s]
+        dimensions:
+          - name: service.version
+          - name: service.namespace
+          - name: k8s.namespace.name
+          - name: http.response.status_code
+        exemplars:
+          enabled: true
+        metrics_flush_interval: 15s
+      servicegraph:
+        latency_histogram_buckets: [10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2s, 3s, 5s]
+        dimensions: [k8s.namespace.name]
+        virtual_node_peer_attributes: [peer.service, db.system, messaging.system]
+        store:
+          ttl: 10s
+          max_items: 10000
+
+    exporters:
+      otlp/tempo:
+        endpoint: tempo.observability.svc:4317
+        tls: {insecure: true}
+      otlphttp/loki:
+        endpoint: http://loki.observability.svc:3100/otlp
+      prometheus:
+        endpoint: 0.0.0.0:8889
+        enable_open_metrics: true   # exemplars
+
+    service:
+      telemetry:
+        metrics:
+          address: 0.0.0.0:8888
+      pipelines:
+        traces/derive:
+          receivers: [otlp]
+          processors: [memory_limiter, k8sattributes, filter/noise]
+          exporters: [spanmetrics, servicegraph]
+        traces/store:
+          receivers: [otlp]
+          processors: [memory_limiter, k8sattributes, filter/noise, tail_sampling, batch]
+          exporters: [otlp/tempo]
+        metrics:
+          receivers: [spanmetrics, servicegraph]
+          exporters: [prometheus]
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [otlphttp/loki]
