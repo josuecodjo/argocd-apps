@@ -8,9 +8,14 @@ tempo:
       protocols:
         grpc: {endpoint: "0.0.0.0:4317"}
         http: {endpoint: "0.0.0.0:4318"}
+  # 2Gi was too small: on 2026-12-04 the kernel OOM-killed tempo (memcg,
+  # anon-rss 2.09 GB) ~15s after every start, while replaying its WAL and
+  # completing a block - 149 restarts. Kubernetes reported it as exit 137
+  # reason "Error", not OOMKilled, so OOMKilled-based alerts never fired.
+  # The request is raised too, so the scheduler accounts for the real footprint.
   resources:
-    requests: {cpu: 100m, memory: 256Mi}
-    limits: {memory: 2Gi}
+    requests: {cpu: 100m, memory: 1Gi}
+    limits: {memory: 4Gi}
 persistence:
   enabled: true
   size: 10Gi
