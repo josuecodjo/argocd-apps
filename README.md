@@ -63,6 +63,10 @@ declarative/apps/<name>/       ← plain manifests Argo CD applies with kustomiz
 ├── ghost/                       (referenced from values.apps)
 ├── php-apache/
 ├── kyverno-policy/
+├── kro-rgds/                    the kro RGDs: the platform's self-service API
+├── kro-instances/               demo instances of those RGDs (off by default)
+├── kagent-db/                   CNPG PostgreSQL for kagent + Agent Substrate
+├── kagent-agents/               the agents: AgentTemplate + Agent, read-only
 ├── monitoring-extras/           ServiceMonitors for Argo CD's metrics
 └── vault-demo/                  Vault -> VSO -> Secret -> pod, end to end
 
@@ -267,15 +271,38 @@ health reflects its own sync, this sequences the whole platform.
 
 | Wave | Entries | Why |
 |---|---|---|
-| 0 | `external-secrets`, `kyverno`, `kro`, `vault-secrets-operator` | install CRDs |
-| 1 | `kube-prometheus-stack`, `policy-reporter`, `kargo`, `argo-rollouts` | need wave-0 CRDs; kps installs the Prometheus CRDs |
-| 2 | `php-apache`, `ghost`, `kyverno-policy`, `monitoring-extras` | workloads and CRs |
+| 0 | `external-secrets`, `kyverno`, `kro`, `vault-secrets-operator`, `opentelemetry-operator`, `cloudnative-pg`, `kagent-crds`, `substrate-crds` | install CRDs |
+| 1 | `kube-prometheus-stack`, `policy-reporter`, `kargo`, `argo-rollouts`, `tempo`, `loki`, `kro-rgds` | need wave-0 CRDs; kps installs the Prometheus CRDs; kro generates one CRD per RGD |
+| 2 | `php-apache`, `ghost`, `kyverno-policy`, `monitoring-extras`, `observability-pipeline`, `kro-instances`, `kagent-db` | workloads and CRs |
 | 3 | `vault` | see below |
 | 4 | `vault-demo` | needs Vault initialised; autosync off |
+| 5–9 | `substrate-podcert`, `substrate-atelet`, `substrate`, `kagent`, `kagent-agents` | agent platform, after Vault so it can only stall itself (myLab README step 15) |
 
-This is what makes `kyverno` → `kyverno-policy` and
-`kube-prometheus-stack` → `monitoring-extras` reliable rather than dependent on
-Argo CD's retries.
+This is what makes `kyverno` → `kyverno-policy`,
+`kube-prometheus-stack` → `monitoring-extras` and `kro-rgds` → `kro-instances`
+reliable rather than dependent on Argo CD's retries.
+
+**This needs two health checks in Argo CD itself**, which myLab's install adds
+(`role-kube_init/tasks/argocd/argocd.yml`, `configs.cm`):
+
+- `argoproj.io_Application`. Argo CD dropped its built-in health check for
+  `Application` in v1.8. Without this one a parent app counts every child
+  Application as Healthy the moment it exists, and the waves gate nothing.
+- `kro.run_*`. An RGD is Healthy only once kro reports `state: Active`, meaning
+  its CRD is served; it is Degraded if kro rejects the graph. Instances are
+  Healthy on their `Ready` condition.
+
+A cluster installed before these checks existed has the waves above in name
+only. Re-run the playbook's Argo CD task, or add the two keys to the
+`argocd-cm` ConfigMap, to make them real.
+
+**Gating has a cost:** an Application stuck in Progressing or Degraded now holds
+back every later wave. If a bootstrap stalls, `kubectl get applications -n argocd`
+and look for the lowest wave that is not Healthy.
+
+RGDs in `kro-rgds` carry `Prune=false,Delete=false`. Removing one from Git
+leaves it running until you delete it by hand, because deleting an RGD can take
+its CRD and every instance with it.
 
 The template uses `hasKey` rather than a truthiness test, so an explicit
 `wave: 0` is emitted instead of being silently dropped. Omitting `wave` entirely

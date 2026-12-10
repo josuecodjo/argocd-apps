@@ -1,0 +1,45 @@
+---
+# Agent Substrate control plane: ate-api-server, ate-controller, the IdP, the
+# ingress router and egress gateway (agentgateway), and the bundled RustFS
+# snapshot store.
+#
+# The release MUST be named `substrate` (it is, on the hub: Argo CD uses the
+# Application name). Any other name prefixes every object, and kagent's
+# defaults (api.ate-system.svc, atenet-router.ate-system.svc) stop resolving.
+#
+# Postgres: the chart's defaults already point at substrate-postgres-owner and
+# substrate-postgres-readwrite, which myLab's Ansible creates after running
+# Substrate's setup.sql against the kagent-db cluster.
+
+# MUST equal substrate-atelet's list.
+preview:
+  - PerTemplateSnapshotLocation
+  - GoldenEgressPolicy
+
+# atelet is installed by its own chart (substrate-atelet, the wave before).
+atelet:
+  enabled: false
+
+ateApi:
+  authorization:
+    # kagent's controller must be an owner, or every Agent fails with
+    # RuntimePreparationFailed (PermissionDenied).
+    bootstrapOwners:
+      - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+      - system:serviceaccount:ate-system:ate-client
+
+atenetRouter:
+  # Only kagent's controller may route requests to agents.
+  ingressAllowedSPIFFEIDs:
+    - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+
+credentialProvider:
+  # Agents in the kagent atespace may read Secrets in kagent only - e.g. the
+  # model API key. The investigators have no reason to reach anywhere else.
+  namespacePolicies:
+    - atespace: kagent
+      allowedNamespaces: [kagent]
+
+# The ate-system NetworkPolicies deny ingress by default; a namespace needs
+# the label ate.dev/api-access=true to reach the API (Ansible sets it on
+# `kagent`).

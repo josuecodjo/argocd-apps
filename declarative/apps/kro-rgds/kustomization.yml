@@ -1,0 +1,35 @@
+---
+# kro ResourceGraphDefinitions - the platform's self-service API.
+#
+# Single source of truth. These used to live in two places: myLab/03-kro
+# (applied by hand) and the `platform` repo's rgds/ (synced by a standalone
+# Application, myLab/04-ArgoCD/01-platforms.yml). Both defined the same four
+# RGD names, so syncing both would have had two Applications fighting over the
+# same objects. Both are retired in favour of this directory.
+#
+# Sync wave 1 (see base-apps/values.yaml): after the kro chart (wave 0), before
+# anything that creates instances (wave 2). The RGDs are cluster-scoped, so the
+# Application's destination namespace is irrelevant to them.
+#
+# Wave gating relies on Argo CD health checks for kro.run/* and for
+# argoproj.io/Application, configured in myLab's Argo CD install
+# (role-kube_init/tasks/argocd/argocd.yml). Without them an RGD counts as
+# Healthy the moment it is applied, before kro has generated its CRD.
+#
+# The hostnames in these RGDs are hardcoded to *.prod.lab - the hub's domain.
+#
+# Never pruned or deleted by Argo CD. An RGD is an API definition: depending on
+# kro's CRD-deletion setting, deleting one can take its generated CRD and every
+# tenant's instances with it. Removing a file here therefore leaves the RGD
+# running (Argo CD shows it as requiring pruning); delete it by hand once you
+# have checked `kubectl get <kind> -A` is empty.
+commonAnnotations:
+  argocd.argoproj.io/sync-options: Prune=false,Delete=false
+
+# Order is irrelevant to Argo CD, but postgres-instance is listed first because
+# appbd embeds a PostgresInstance: kro cannot accept appbd until that kind exists.
+resources:
+  - postgres-rgd.yml
+  - app-rgd.yml
+  - appbd-rgd.yml
+  - webapp-rgd.yaml

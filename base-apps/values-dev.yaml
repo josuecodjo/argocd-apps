@@ -25,6 +25,20 @@ charts:
     enabled: false
   vault-secrets-operator:
     enabled: false
+  # Agent platform: hub only. Its release names must be exactly `kagent` and
+  # `substrate`, and this overlay's "-dev" suffix would rename them.
+  kagent-crds:
+    enabled: false
+  substrate-crds:
+    enabled: false
+  substrate-podcert:
+    enabled: false
+  substrate-atelet:
+    enabled: false
+  substrate:
+    enabled: false
+  kagent:
+    enabled: false
 
   kube-prometheus-stack:
     enabled: true
@@ -48,3 +62,9 @@ charts:
       # No second Grafana - the hub's is the single pane of glass.
       grafana:
         enabled: false
+
+apps:
+  kagent-db:
+    enabled: false
+  kagent-agents:
+    enabled: false

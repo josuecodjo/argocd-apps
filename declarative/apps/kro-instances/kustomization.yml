@@ -1,0 +1,15 @@
+---
+# Demo instances of the RGDs in ../kro-rgds. Off by default in
+# base-apps/values.yaml: they are walkthrough material, not platform.
+#
+# Sync wave 2, after kro-rgds (wave 1). The kinds used here (WebApp, AppBD,
+# PostgresInstance, kro.run Application) do not exist until kro has accepted
+# each RGD, so the Application also sets SkipDryRunOnMissingResource=true.
+#
+# No argocd.argoproj.io/tracking-id annotations here: Argo CD writes its own on
+# apply, and the RGD templates copy it onto every child resource.
+resources:
+  - bd-instance.yml
+  - app-instance.yml
+  - appbd-instance.yml
+  - webapp-instance.yaml

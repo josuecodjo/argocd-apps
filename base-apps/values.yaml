@@ -32,7 +32,8 @@
 #   chartName         (str)   chart + app_charts/ dir    [default: the key]
 #   serverSideApply   (bool)  adds ServerSideApply=true (needed for big CRDs)
 #   autosync_enabled  (bool)  set false to drop syncPolicy entirely
-#   extraValues       (map)   inline values merged over app_charts, verbatim
+#   syncOptions       (list)  extra syncOptions appended to the shared list
+#   extraValues      (map)   inline values merged over app_charts, verbatim
 #   templatedValues   (map)   same, but rendered with `tpl` first - use this for
 #                             {{ .Values.global.dnsName }}
 #   wave              (int)   argocd.argoproj.io/sync-wave on the Application.
@@ -50,12 +51,17 @@
 # WAVE MAP
 #   0  CRD installers            external-secrets, kyverno, kro,
 #                                vault-secrets-operator, opentelemetry-operator,
-#                                cloudnative-pg
+#                                cloudnative-pg,
+#                                kagent-crds, substrate-crds
 #   1  need wave-0 CRDs          kube-prometheus-stack, policy-reporter, kargo,
-#                                argo-rollouts, tempo, loki
+#                                argo-rollouts, tempo, loki,
+#                                kro-rgds (kro generates a CRD per RGD here)
 #   2  workloads and CRs         php-apache, ghost, kyverno-policy,
-#                                monitoring-extras, observability-pipeline
-#   3  vault                     LAST on purpose: the chart's readiness probe is
+#                                monitoring-extras, observability-pipeline,
+#                                kro-instances (need the wave-1 RGD CRDs),
+#                                kagent-db (Postgres for the agent platform)
+#   3  vault                     After the core platform on purpose: the
+#                                chart's readiness probe is
 #                                `vault status`, which fails while Vault is
 #                                sealed or uninitialised. A not-Ready pod never
 #                                goes Healthy, and Argo CD will not start the
@@ -63,6 +69,16 @@
 #                                in an early wave would stall the whole
 #                                bootstrap behind a human unseal step.
 #   4  vault-demo                needs Vault initialised; autosync is off
+#   5  substrate-podcert         agent platform, deliberately after Vault so it
+#   6  substrate-atelet          can only stall itself. 5 needs the CA pools
+#   7  substrate                 from myLab's Ansible (tag `kagent`); 6 before
+#   8  kagent                    7 per the install docs; 8 needs Substrate up;
+#   9  kagent-agents             9 needs kagent's ModelConfig and Harness.
+#
+# The gating ("must go Healthy before the next wave") only holds because
+# myLab's Argo CD install adds health checks for argoproj.io/Application and
+# kro.run/*. Argo CD has had no built-in health for Application since v1.8, so
+# without them every child app counts as Healthy the moment it exists.
 # =============================================================================
 
 argocd_namespace: argocd
@@ -379,6 +395,102 @@ charts:
       - repoURL: https://helm.releases.hashicorp.com
         targetRevision: 2.0.0
 
+  # ----------------------------------
+  # Category: Agent platform (kagent 1.0 on Agent Substrate)
+  # ----------------------------------
+  # Agents as GitOps workloads: AgentTemplates and Agents are CRs in
+  # declarative/apps/kagent-agents; each runs in a gVisor sandbox managed by
+  # Agent Substrate. Hub only (values-dev.yaml turns it off): the release names
+  # must be exactly `substrate` and `kagent`, which a spoke's suffix breaks.
+  #
+  # Waves 5-9, AFTER vault, so a broken agent stack can only stall itself.
+  # The CRDs (wave 0) and the database (kagent-db, wave 2) come early so
+  # myLab's Ansible (tag `kagent`) can create what Git cannot hold: CA pools,
+  # connection Secrets, the model API key. See myLab README step 15.
+  kagent-crds:
+    enabled: true
+    wave: 0
+    namespace: kagent
+    serverSideApply: true
+    helm:
+      - repoURL: ghcr.io/kagent-dev/kagent/helm
+        targetRevision: 1.0.1
+
+  substrate-crds:
+    enabled: true
+    wave: 0
+    namespace: ate-system
+    serverSideApply: true
+    helm:
+      - repoURL: ghcr.io/kagent-dev/substrate/helm
+        targetRevision: 1.0.0
+
+  # Needs the CA pool Secrets from Ansible; Progressing until they exist.
+  substrate-podcert:
+    enabled: true
+    wave: 5
+    namespace: podcertificate-controller-system
+    helm:
+      - repoURL: ghcr.io/kagent-dev/substrate/helm
+        targetRevision: 1.0.0
+
+  # Before `substrate`, as the install docs order it: atelet and the API
+  # server must not upgrade together (version skew policy).
+  substrate-atelet:
+    enabled: true
+    wave: 6
+    namespace: ate-system
+    helm:
+      - repoURL: ghcr.io/kagent-dev/substrate/helm
+        targetRevision: 1.0.0
+
+  substrate:
+    enabled: true
+    wave: 7
+    namespace: ate-system
+    helm:
+      - repoURL: ghcr.io/kagent-dev/substrate/helm
+        targetRevision: 1.0.0
+
+  # UI at https://kagent.<dnsName>. NO AUTHENTICATION: kagent 1.0 defaults to
+  # config.server.auth.mode=insecure, so anyone who reaches this host can run
+  # the agents. They are read-only, but treat the hostname as sensitive until
+  # oauth2-proxy (the chart's subchart) sits in front of it.
+  kagent:
+    enabled: true
+    wave: 8
+    namespace: kagent
+    helm:
+      - repoURL: ghcr.io/kagent-dev/kagent/helm
+        targetRevision: 1.0.1
+    templatedValues:
+      ui:
+        externalUrl: "https://kagent.{{ .Values.global.dnsName }}"
+      extraObjects:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            name: kagent-ui
+            annotations:
+              cert-manager.io/cluster-issuer: local-cluster-issuer
+          spec:
+            ingressClassName: traefik
+            rules:
+              - host: "kagent.{{ .Values.global.dnsName }}"
+                http:
+                  paths:
+                    - path: /
+                      pathType: Prefix
+                      backend:
+                        service:
+                          name: kagent-ui
+                          port:
+                            number: 8080
+            tls:
+              - secretName: kagent-ui-tls
+                hosts:
+                  - "kagent.{{ .Values.global.dnsName }}"
+
 # =============================================================================
 # apps - plain git-path Applications
 # =============================================================================
@@ -452,4 +564,51 @@ apps:
     wave: 2
     path: declarative/apps/monitoring-extras
     namespace: monitoring
+    project: default
+
+  # kro ResourceGraphDefinitions: the platform's self-service API (WebApp,
+  # AppBD, PostgresInstance, Application). The single source of truth - this
+  # replaces both myLab/03-kro/00-abstract and the `platform` repo's rgds/.
+  # Wave 1: needs the kro chart (wave 0). Stays Progressing until kro reports
+  # every RGD Active, which holds back wave 2 until the generated CRDs exist.
+  # Cluster-scoped objects, so `namespace` only matters to Argo CD's UI.
+  kro-rgds:
+    enabled: true
+    wave: 1
+    path: declarative/apps/kro-rgds
+    namespace: kro
+    project: default
+
+  # Demo instances of those RGDs (myLab README step 8). Off by default: they
+  # are walkthrough material and would otherwise create a namespace, two
+  # Postgres StatefulSets and three ingresses on every cluster.
+  # SkipDryRunOnMissingResource: the instance kinds only exist once kro has
+  # accepted each RGD, so a dry run before that would fail the whole sync.
+  kro-instances:
+    enabled: false
+    wave: 2
+    path: declarative/apps/kro-instances
+    namespace: default
+    project: default
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+
+  # PostgreSQL for kagent and Agent Substrate (one database, two schemas).
+  # Wave 2, long before the agent platform (5-9): myLab's Ansible waits for it,
+  # runs both setup.sql scripts and writes the connection Secrets.
+  kagent-db:
+    enabled: true
+    wave: 2
+    path: declarative/apps/kagent-db
+    namespace: kagent-db
+    project: default
+
+  # The agents themselves: AgentTemplate (what the agent is) + Agent (an
+  # instance bound to a Harness). Wave 9: needs kagent's CRDs, its default
+  # ModelConfig, the tool server and the kagent-default Harness (wave 8).
+  kagent-agents:
+    enabled: true
+    wave: 9
+    path: declarative/apps/kagent-agents
+    namespace: kagent
     project: default

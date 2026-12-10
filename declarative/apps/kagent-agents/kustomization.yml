@@ -1,0 +1,19 @@
+---
+# Agents as code. Each agent is two objects:
+#   AgentTemplate  what the agent IS: model, system prompt, tools, output schema
+#   Agent          a running instance: the template bound to a Harness (the
+#                  runtime; here kagent-default on the Substrate WorkerPool)
+# The split mirrors AgentCore's harness.json: change the model or a tool in
+# the template, and every Agent using it picks it up on the next sync.
+#
+# All three are READ-ONLY by construction, not by instruction: their only tool
+# server runs with --read-only, its ServiceAccount has get/list/watch only, and
+# it cannot read Secrets (app_charts/kagent/values.yaml). A prompt can ask for
+# a write; there is no tool that performs one.
+#
+# Sync wave 9, after kagent (wave 8) has created default-model-config, the
+# kagent-tool-server RemoteMCPServer and the kagent-default Harness.
+resources:
+  - platform-investigator.yaml
+  - gitops-auditor.yaml
+  - promotion-verifier.yaml

@@ -1,0 +1,78 @@
+---
+# kagent 1.0: controller, UI, the built-in tool server, the default
+# ModelConfig and the kagent-default Harness on a Substrate WorkerPool.
+#
+# The release MUST be named `kagent`: Substrate's values allow-list the
+# SPIFFE ID of the kagent-controller ServiceAccount, which takes its name from
+# the release. The UI Ingress is in base-apps/values.yaml (templatedValues),
+# because its host comes from global.dnsName.
+#
+# Created outside Git by myLab's Ansible (tag `kagent`), before this syncs:
+#   kagent-postgres-owner, kagent-postgres-readwrite   connection strings
+#   kagent-anthropic                                   ANTHROPIC_API_KEY
+#   the namespace label ate.dev/api-access=true
+
+config:
+  server:
+    # The kagent CLI and grpcurl list services by reflection.
+    grpcReflection: true
+
+controller:
+  # Required to reach the Substrate router over mTLS.
+  substrateClientCertificate:
+    enabled: true
+
+# The chart defaults already name the Secrets Ansible creates. Restated so the
+# dependency is visible here.
+database:
+  postgres:
+    ownerConnectionStringSecretRef:
+      name: kagent-postgres-owner
+      key: ownerConnectionString
+    readWriteConnectionStringSecretRef:
+      name: kagent-postgres-readwrite
+      key: readWriteConnectionString
+    clientCertificate:
+      enabled: false
+
+substrateWorkerPool:
+  create: true
+  workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0
+
+harnesses:
+  enabled: true
+  # Only the kagent runtime for now. The codex harness needs an OpenAI key; the
+  # claude harness (Claude Agent SDK) is the one to try for the "same agent,
+  # different runtime" comparison with AgentCore - flip it on then.
+  kagent:
+    enabled: true
+  codex:
+    enabled: false
+  claude:
+    enabled: false
+
+providers:
+  # Must be a key under `providers`. Generates the ModelConfig
+  # `default-model-config` that every AgentTemplate here references.
+  default: anthropic
+  anthropic:
+    provider: Anthropic
+    model: claude-sonnet-5-5
+    apiKeySecretRef: kagent-anthropic
+    apiKeySecretKey: ANTHROPIC_API_KEY
+
+kagent-tools:
+  tools:
+    # Read-only at BOTH layers - the docs warn that setting only one leaves a
+    # gap: --read-only drops the write tools from the MCP server, and
+    # rbac.readOnly gives its ServiceAccount get/list/watch only. Write access
+    # arrives later as a separate, narrowly scoped agent (session 14).
+    args: ["--read-only"]
+    enabledTools: [k8s, helm, prometheus, utils]
+    prometheus:
+      url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+  rbac:
+    readOnly: true
+    # No Secret reads: a prompt-injected agent cannot exfiltrate what it cannot
+    # read (session 15, defense layer 1).
+    allowSecrets: false

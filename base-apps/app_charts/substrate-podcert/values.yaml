@@ -1,0 +1,12 @@
+---
+# Pod certificate controller: signs the PodCertificateRequests that give every
+# Substrate component and agent worker its SPIFFE identity.
+#
+# Reads three CA pools from Secrets in its namespace (service-dns-ca-pool,
+# postgres-ca-pool, pod-identity-ca-pool). Those are created by `kubectl ate
+# admin make-ca-pool` in myLab's Ansible (tag `kagent`): the docs give no
+# declarative way to produce their format. Until they exist the pod waits in
+# ContainerCreating and this Application stays Progressing.
+#
+# Defaults are fine: database login certificates are off (the connection
+# strings use passwords), so postgresClients stays empty.

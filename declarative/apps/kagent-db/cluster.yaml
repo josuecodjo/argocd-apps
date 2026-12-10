@@ -1,0 +1,25 @@
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: kagent-db
+  namespace: kagent-db
+spec:
+  instances: 1
+  # Same image line as observed-shop-db. kagent needs PostgreSQL 15+.
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.6
+  # setup.sql must run as a role that can create roles and schemas. CNPG then
+  # publishes kagent-db-superuser; Ansible uses the local socket in the pod
+  # instead, so that Secret never leaves this namespace.
+  enableSuperuserAccess: true
+  bootstrap:
+    initdb:
+      database: kagent
+      owner: kagent_admin
+  storage:
+    size: 4Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  monitoring:
+    enablePodMonitor: false

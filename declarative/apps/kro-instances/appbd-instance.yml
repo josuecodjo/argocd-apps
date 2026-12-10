@@ -1,0 +1,14 @@
+apiVersion: kro.run/v1alpha1
+kind: AppBD
+metadata:
+  name: appbd
+spec:
+  image: "nginx"
+  replicas: 1
+
+  ingress:
+    enabled: true
+
+  database:
+    enabled: true
+    dbName: "charter"

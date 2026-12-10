@@ -1,0 +1,4 @@
+---
+# Agent Substrate CRDs (ate.dev: WorkerPool, SandboxConfig, CSIDriverConfig).
+# The chart ships no values.yaml; this file exists because base-apps always
+# references one.

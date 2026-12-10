@@ -1,0 +1,12 @@
+---
+# PostgreSQL for kagent 1.0 and Agent Substrate. Both share one database,
+# `kagent`, each in its own schema with its own owner/read-write roles
+# (kagent_* and substrate_*), as the kagent install docs prescribe.
+#
+# Sync wave 2: needs the cloudnative-pg operator (wave 0). The roles, schemas
+# and the four connection Secrets are NOT declared here: they come from each
+# product's setup.sql, which myLab's Ansible runs against this cluster
+# (role-kube_init/tasks/kagent/, tag `kagent`). Wave 2 is early on purpose,
+# so that step can run long before Substrate (wave 5+) starts.
+resources:
+  - cluster.yaml

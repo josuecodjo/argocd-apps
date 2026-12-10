@@ -1,0 +1,20 @@
+---
+# atelet: the Substrate node agent (DaemonSet). It downloads the pinned gVisor
+# release into /var/lib/ate and runs every agent sandbox in it; nothing is
+# installed on the host (myLab tag `substrate` only checks the node can reach
+# the release).
+#
+# Snapshots go to the RustFS object store the `substrate` chart bundles.
+# kagent-rustfs-credentials is created by myLab's Ansible (tag `kagent`), with
+# the same rustfsadmin pair the substrate chart's RustFS uses by default.
+#
+# `preview` MUST equal the substrate chart's list.
+preview:
+  - PerTemplateSnapshotLocation
+  - GoldenEgressPolicy
+objectStore:
+  backend: s3
+  endpoint: http://rustfs.ate-system.svc:9000
+  region: us-east-1
+  pathStyle: true
+  credentialsSecret: kagent-rustfs-credentials
