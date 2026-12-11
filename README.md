@@ -40,6 +40,7 @@ myLab (ansible)
 11. [Rendering locally](#11-rendering-locally)
 12. [Gotchas](#12-gotchas)
 13. [The Flux track](#13-the-flux-track)
+14. [Testing the collector pipeline](#14-testing-the-collector-pipeline)
 
 ---
 
@@ -66,7 +67,12 @@ declarative/apps/<name>/       ← plain manifests Argo CD applies with kustomiz
 ├── kro-rgds/                    the kro RGDs: the platform's self-service API
 ├── kro-instances/               demo instances of those RGDs (off by default)
 ├── monitoring-extras/           ServiceMonitors for Argo CD's metrics
+├── observability-pipeline/      the OpenTelemetry collectors, Tempo/Loki wiring
 └── vault-demo/                  Vault -> VSO -> Secret -> pod, end to end
+
+tests/otelsight/               ← collector pipeline tests (see §14)
+otelsight.settings.yaml          their settings
+.github/workflows/otelsight.yml  runs them on pull requests
 
 fluxCD/                        ← a parallel Flux CD implementation of the same
 fluxChart/                       stack, kept for comparison. Not used by myLab.
@@ -724,3 +730,27 @@ in step with it:
 
 Treat them as a reference for how the same stack looks under Flux, not as a
 deployable mirror.
+
+---
+
+## 14. Testing the collector pipeline
+
+Every pull request that touches `declarative/apps/observability-pipeline/collector-*.yaml`
+or `tests/otelsight/` runs [otelsight](https://otelsight.io). This is the
+repository's only CI workflow. otelsight:
+
+- replays recorded observed-shop telemetry through the gateway and agent
+  collectors, with no cluster;
+- checks the contract the SLO rules, the dashboard and the promotion verifier
+  depend on: span metrics labelled `service_name`, `span_kind`, `status_code`,
+  and no per-pod or per-request labels;
+- comments on the pull request with what the change does to the output, and
+  fails it on lost error spans, removed pipelines, cardinality or series
+  growth.
+
+Details, what is simulated (`spanmetrics`, `tail_sampling`) or unsupported
+(`servicegraph`), how to run it locally and how to refresh the fixtures:
+[`tests/otelsight/README.md`](tests/otelsight/README.md).
+
+The collectors run contrib **0.166.0**, the release otelsight is built on. Bump
+them together with otelsight, never apart.

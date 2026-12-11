@@ -1,0 +1,39 @@
+# otelsight: tests for the OpenTelemetry Collector pipeline, on every pull request
+# that touches the collectors or their tests. It diffs the gateway against the
+# base branch, runs tests/otelsight/*.otelsight.yaml, scans the fixtures for PII
+# and keeps one comment on the pull request up to date. All settings live in
+# otelsight.settings.yaml; see tests/otelsight/README.md.
+name: otelsight
+
+on:
+  pull_request:
+    paths:
+      - "otelsight.settings.yaml"
+      - "declarative/apps/observability-pipeline/collector-*.yaml"
+      - "tests/otelsight/**"
+      - ".github/workflows/otelsight.yml"
+
+permissions:
+  contents: read
+  pull-requests: write # post or update the otelsight comment
+
+concurrency:
+  group: otelsight-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  otelsight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the diff reads the base config with git show
+          persist-credentials: false
+
+      # Pinned by commit. otelsight is young (first release 2026-12-05): bump it
+      # on purpose, after reading the release notes. The action downloads its
+      # own release and verifies its checksum and provenance.
+      - uses: otelsight/otelsight@b83b6285e2a3033d5b84e80b43c6a8a9b56bc369 # v0.1.3
+        with:
+          verify-provenance: "true"

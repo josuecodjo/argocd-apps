@@ -1,0 +1,90 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/otelsight/otelsight/v0.1.3/schema/otelsight.schema.json
+#
+# Contract tests for the gateway collector (otel-gateway). They protect what the
+# observed-shop SLO rules, the Grafana dashboard and the promotion verifier read:
+# span metrics carrying service.name, span.kind and status.code (in Prometheus:
+# traces_span_metrics_calls_total{service_name, span_kind, status_code}).
+# See README.md here for what otelsight runs for real and what it simulates.
+config: "../../declarative/apps/observability-pipeline/collector-gateway.yaml#otel-gateway"
+
+# otelsight does not support the servicegraph connector (it exits 2). For these
+# tests only, traces/derive feeds spanmetrics alone; servicegraph's output stays
+# untested until otelsight supports it. The collector config is not changed.
+set:
+  - "service::pipelines::traces/derive::exporters=[spanmetrics]"
+
+tests:
+  # --- traces/store: what reaches Tempo ------------------------------------
+  - name: health checks are dropped, in both HTTP semantic conventions
+    pipeline: traces/store
+    data:
+      resource: { service.name: storefront, k8s.namespace.name: argo-dev-01 }
+      spans:
+        - { name: GET /healthz, kind: server, attributes: { url.path: /healthz } }
+        - { name: GET /readyz, kind: server, attributes: { http.target: /readyz } }
+        - { name: GET /version, kind: server, attributes: { url.path: /version } }
+        - { name: GET /cart, kind: server, attributes: { http.target: /cart, http.status_code: 200 } }
+    expect:
+      count: 1
+      none: 'IsMatch(attributes["url.path"], "^/(healthz|readyz|version)$") or IsMatch(attributes["http.target"], "^/(healthz|readyz|version)$")'
+
+  # The recording holds 300 sampled spans from the observed-shop, 8 of them
+  # server errors (scenario E: EUR routed to the legacy FX provider), and no
+  # health checks. With the 100% baseline policy every span must reach Tempo.
+  - name: every recorded span reaches Tempo, errors included
+    pipeline: traces/store
+    input: fixtures/observed-shop.traces.otlp.json
+    expect:
+      count: 300
+      any: 'span.status.code == STATUS_CODE_ERROR and span.kind == SPAN_KIND_SERVER'
+
+  # --- traces/derive -> metrics: the span metrics the SLO rules query ---------
+  - name: every span-metric data point carries the labels the SLO rules filter on
+    pipeline: traces/derive
+    output: metrics
+    input: fixtures/observed-shop.traces.otlp.json
+    expect:
+      count: { min: 1 }
+      all: 'attributes["service.name"] != nil and attributes["span.kind"] != nil and attributes["status.code"] != nil and attributes["k8s.namespace.name"] != nil'
+
+  - name: server errors become error-status call counts
+    pipeline: traces/derive
+    output: metrics
+    input: fixtures/observed-shop.traces.otlp.json
+    expect:
+      any: 'metric.name == "traces.span.metrics.calls" and attributes["span.kind"] == "SPAN_KIND_SERVER" and attributes["status.code"] == "STATUS_CODE_ERROR"'
+
+  # Every distinct value of a dimension is a new Prometheus series. Keys that are
+  # unique per pod or per request (a new pod name on every restart, an order ID
+  # per checkout) make series grow without bound. The diff's `cardinality` rule
+  # cannot see that from a small fixture with one pod per service, so these keys
+  # are refused outright: adding one is a decision to make on purpose.
+  - name: span metrics carry no per-pod or per-request labels
+    pipeline: traces/derive
+    output: metrics
+    input: fixtures/observed-shop.traces.otlp.json
+    expect:
+      count: { min: 1 }
+      none: >-
+        attributes["k8s.pod.name"] != nil or attributes["k8s.pod.uid"] != nil or
+        attributes["k8s.container.id"] != nil or attributes["net.peer.ip"] != nil or
+        attributes["http.url"] != nil or attributes["url.full"] != nil or
+        attributes["http.target"] != nil or attributes["url.query"] != nil or
+        attributes["customer.id"] != nil or attributes["order.id"] != nil or
+        attributes["user.id"] != nil or attributes["session.id"] != nil
+
+  # The dashboard and SLO rules query traces_span_metrics_duration_milliseconds_*:
+  # the Prometheus name comes from this metric's unit.
+  - name: latency is a histogram in milliseconds
+    pipeline: traces/derive
+    output: metrics
+    input: fixtures/observed-shop.traces.otlp.json
+    expect:
+      any: 'metric.name == "traces.span.metrics.duration" and metric.unit == "ms"'
+
+  # --- logs: application logs to Loki -----------------------------------------
+  - name: every recorded log record reaches Loki
+    pipeline: logs
+    input: fixtures/observed-shop.logs.otlp.json
+    expect:
+      count: 300

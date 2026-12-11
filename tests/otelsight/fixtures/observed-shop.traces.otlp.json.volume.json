@@ -1,0 +1,9 @@
+{
+  "signal": "traces",
+  "window_seconds": 234.999392623,
+  "records_received": 24785,
+  "bytes_received": 7852508,
+  "records_kept": 300,
+  "source": "record",
+  "recorded_at": "2026-12-11"
+}

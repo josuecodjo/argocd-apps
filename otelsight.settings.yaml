@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/otelsight/otelsight/v0.1.3/schema/otelsight.settings.schema.json
+#
+# otelsight: CI tests for the OpenTelemetry Collector pipeline. Read by the CLI,
+# the GitHub Action (.github/workflows/otelsight.yml) and `otelsight report`.
+# What is tested, and how to run it locally: tests/otelsight/README.md.
+
+# The pull request diff compares the gateway: it is where span metrics, and so
+# metric series and cardinality, are produced. The agent is covered by its test
+# file below.
+config: "declarative/apps/observability-pipeline/collector-gateway.yaml#otel-gateway"
+
+# Recorded from the observed-shop (myLab/07-observed-shop), with their measured
+# volume next to them (*.volume.json).
+fixtures: "tests/otelsight/fixtures/*.otlp.json"
+
+# The release both collector CRs run. otelsight notes it when its own differs.
+collector-version: "v0.166.0"
+
+report:
+  test-file:
+    - "tests/otelsight/gateway.otelsight.yaml"
+    - "tests/otelsight/agent.otelsight.yaml"
+
+diff:
+  # otelsight does not support the servicegraph connector. For the diff only,
+  # traces/derive feeds spanmetrics alone (the test file does the same).
+  set:
+    - "service::pipelines::traces/derive::exporters=[spanmetrics]"
+  # Fail the pull request when a change loses error spans or logs, removes a
+  # pipeline, adds a high-cardinality attribute or grows metric series by more
+  # than half. Cost is not modelled: this lab has no telemetry bill.
+  fail-on: "errors-down>0%,removed,cardinality,series-up>50%"

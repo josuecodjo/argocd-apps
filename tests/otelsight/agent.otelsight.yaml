@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/otelsight/otelsight/v0.1.3/schema/otelsight.schema.json
+#
+# Contract tests for the node agent collector (otel-agent): container logs from
+# /var/log/pods, named after the workload before they reach the gateway.
+#
+# otelsight does not run receivers, so the filelog parsing is not tested here, and
+# k8sattributes is a passthrough: each fixture carries the attributes it would
+# add in the cluster (k8s.container.name, and the pod label `name` as pll.name).
+config: "../../declarative/apps/observability-pipeline/collector-agent.yaml#otel-agent"
+
+tests:
+  - name: a pod's `name` label becomes service.name, and the helper key is removed
+    pipeline: logs
+    data:
+      resource: { k8s.namespace.name: argo-dev-01, k8s.pod.name: orders-7d9f-x2x4q, k8s.container.name: app, pll.name: orders }
+      logs:
+        - { body: "INFO order 1234 confirmed", severity: INFO }
+    expect:
+      count: 1
+      all: 'resource.attributes["service.name"] == "orders" and resource.attributes["pll.name"] == nil'
+
+  - name: without that label, service.name falls back to the container name
+    pipeline: logs
+    data:
+      resource: { k8s.namespace.name: kargo, k8s.pod.name: kargo-api-5c6b-9qz7d, k8s.container.name: api }
+      logs:
+        - { body: "GET /healthz 200", severity: INFO }
+    expect:
+      count: 1
+      all: 'resource.attributes["service.name"] == "api"'
+
+  - name: an existing service.name is kept when there is no label
+    pipeline: logs
+    data:
+      resource: { service.name: payment, k8s.namespace.name: argo-dev-01, k8s.container.name: app }
+      logs:
+        - { body: "payment authorised", severity: INFO }
+    expect:
+      all: 'resource.attributes["service.name"] == "payment"'
