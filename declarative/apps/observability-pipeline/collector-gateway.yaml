@@ -23,10 +23,12 @@ metadata:
 spec:
   mode: deployment
   replicas: 1          # tail sampling needs every span of a trace in ONE replica
-  image: otel/opentelemetry-collector-contrib:0.115.1
+  # Keep in step with the agent, myLab/07-observed-shop/docker-compose.yml and
+  # the Collector otelsight is built on (tests/otelsight/README.md).
+  image: otel/opentelemetry-collector-contrib:0.166.0
   serviceAccount: otel-collector
-  args:
-    feature-gates: connector.servicegraph.virtualNode
+  # No feature gate any more: connector.servicegraph.virtualNode went stable in
+  # 0.155.0 and was then removed, so virtual nodes are always on.
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
@@ -111,7 +113,12 @@ spec:
     service:
       telemetry:
         metrics:
-          address: 0.0.0.0:8888
+          # `address` was removed (collector 0.166 fails to start with it); the
+          # self-metrics endpoint is now an SDK pull reader on the same port.
+          readers:
+            - pull:
+                exporter:
+                  prometheus: {host: 0.0.0.0, port: 8888}
       pipelines:
         traces/derive:
           receivers: [otlp]

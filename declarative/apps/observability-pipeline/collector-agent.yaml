@@ -14,7 +14,7 @@ metadata:
   namespace: observability
 spec:
   mode: daemonset
-  image: otel/opentelemetry-collector-contrib:0.115.1
+  image: otel/opentelemetry-collector-contrib:0.166.0
   serviceAccount: otel-collector
   # Reading other pods' log files from the host needs root, read-only.
   securityContext:
