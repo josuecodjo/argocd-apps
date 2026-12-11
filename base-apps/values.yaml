@@ -68,9 +68,10 @@
 #   4  vault-demo                needs Vault initialised; autosync is off
 #
 # The gating ("must go Healthy before the next wave") only holds because
-# myLab's Argo CD install adds health checks for argoproj.io/Application and
-# kro.run/*. Argo CD has had no built-in health for Application since v1.8, so
-# without them every child app counts as Healthy the moment it exists.
+# myLab's Argo CD install adds a health check for argoproj.io/Application.
+# Argo CD has had no built-in health for Application since v1.8, so without it
+# every child app counts as Healthy the moment it exists. kro RGDs and
+# instances need nothing: Argo CD v3.6 has built-in health checks for them.
 # =============================================================================
 
 argocd_namespace: argocd

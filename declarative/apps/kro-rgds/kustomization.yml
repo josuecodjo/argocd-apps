@@ -11,10 +11,11 @@
 # anything that creates instances (wave 2). The RGDs are cluster-scoped, so the
 # Application's destination namespace is irrelevant to them.
 #
-# Wave gating relies on Argo CD health checks for kro.run/* and for
-# argoproj.io/Application, configured in myLab's Argo CD install
-# (role-kube_init/tasks/argocd/argocd.yml). Without them an RGD counts as
-# Healthy the moment it is applied, before kro has generated its CRD.
+# Wave gating: Argo CD v3.6's built-in kro health check keeps this
+# Application Progressing until kro reports every RGD Ready (its kind exists),
+# and Degraded if kro rejects one. The parent only waits on that because
+# myLab's Argo CD install adds the argoproj.io/Application health check
+# (role-kube_init/tasks/argocd/argocd.yml).
 #
 # The hostnames in these RGDs are hardcoded to *.prod.lab - the hub's domain.
 #

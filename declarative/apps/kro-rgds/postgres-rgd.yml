@@ -18,7 +18,10 @@ spec:
       # We expose the Secret name and Host so the App RGD can read them later
       connectionSecret: ${dbauth.metadata.name}
       serviceHost: ${service.metadata.name}
-      servicePort: 80 # mapped to 5432
+      # kro 0.10 rejects literal status values ("status fields without
+      # expressions are not supported"); every status field must be ${...}.
+      # It also reports the real port: the Service below listens on 5432.
+      servicePort: ${service.spec.ports[0].port}
 
   resources:
     # 1. The Secret (Holds credentials)

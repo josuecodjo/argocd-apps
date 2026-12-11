@@ -279,19 +279,20 @@ This is what makes `kyverno` → `kyverno-policy`,
 `kube-prometheus-stack` → `monitoring-extras` and `kro-rgds` → `kro-instances`
 reliable rather than dependent on Argo CD's retries.
 
-**This needs two health checks in Argo CD itself**, which myLab's install adds
+**This needs one health check added to Argo CD**, which myLab's install sets
 (`role-kube_init/tasks/argocd/argocd.yml`, `configs.cm`):
+`argoproj.io_Application`. Argo CD dropped its built-in health check for
+`Application` in v1.8. Without it a parent app counts every child Application
+as Healthy the moment it exists, and the waves gate nothing.
 
-- `argoproj.io_Application`. Argo CD dropped its built-in health check for
-  `Application` in v1.8. Without this one a parent app counts every child
-  Application as Healthy the moment it exists, and the waves gate nothing.
-- `kro.run_*`. An RGD is Healthy only once kro reports `state: Active`, meaning
-  its CRD is served; it is Degraded if kro rejects the graph. Instances are
-  Healthy on their `Ready` condition.
+kro needs nothing extra. Argo CD v3.6 ships built-in health checks for
+ResourceGraphDefinitions and for every kro instance kind. An RGD is Healthy once
+kro reports it `Ready` for its current generation, and Degraded when kro rejects
+the graph, so `kro-rgds` holds back wave 2 until the generated kinds exist.
 
-A cluster installed before these checks existed has the waves above in name
-only. Re-run the playbook's Argo CD task, or add the two keys to the
-`argocd-cm` ConfigMap, to make them real.
+A cluster installed before this check existed has the waves above in name only.
+Re-run the playbook's Argo CD task, or add the key to the `argocd-cm`
+ConfigMap, to make them real.
 
 **Gating has a cost:** an Application stuck in Progressing or Degraded now holds
 back every later wave. If a bootstrap stalls, `kubectl get applications -n argocd`
