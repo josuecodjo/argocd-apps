@@ -1,0 +1,10 @@
+apiVersion: kro.run/v1alpha1
+kind: WebApp
+metadata:
+  name: webapp
+spec:
+  image: nginx
+  replicas: 2
+  ingress:
+    enabled: true
+  namespace: web

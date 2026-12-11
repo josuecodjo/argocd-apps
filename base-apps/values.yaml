@@ -32,6 +32,7 @@
 #   chartName         (str)   chart + app_charts/ dir    [default: the key]
 #   serverSideApply   (bool)  adds ServerSideApply=true (needed for big CRDs)
 #   autosync_enabled  (bool)  set false to drop syncPolicy entirely
+#   syncOptions       (list)  extra syncOptions appended to the shared list
 #   extraValues       (map)   inline values merged over app_charts, verbatim
 #   templatedValues   (map)   same, but rendered with `tpl` first - use this for
 #                             {{ .Values.global.dnsName }}
@@ -52,9 +53,11 @@
 #                                vault-secrets-operator, opentelemetry-operator,
 #                                cloudnative-pg
 #   1  need wave-0 CRDs          kube-prometheus-stack, policy-reporter, kargo,
-#                                argo-rollouts, tempo, loki
+#                                argo-rollouts, tempo, loki,
+#                                kro-rgds (kro generates a CRD per RGD here)
 #   2  workloads and CRs         php-apache, ghost, kyverno-policy,
-#                                monitoring-extras, observability-pipeline
+#                                monitoring-extras, observability-pipeline,
+#                                kro-instances (need the wave-1 RGD CRDs)
 #   3  vault                     LAST on purpose: the chart's readiness probe is
 #                                `vault status`, which fails while Vault is
 #                                sealed or uninitialised. A not-Ready pod never
@@ -63,6 +66,11 @@
 #                                in an early wave would stall the whole
 #                                bootstrap behind a human unseal step.
 #   4  vault-demo                needs Vault initialised; autosync is off
+#
+# The gating ("must go Healthy before the next wave") only holds because
+# myLab's Argo CD install adds health checks for argoproj.io/Application and
+# kro.run/*. Argo CD has had no built-in health for Application since v1.8, so
+# without them every child app counts as Healthy the moment it exists.
 # =============================================================================
 
 argocd_namespace: argocd
@@ -453,3 +461,30 @@ apps:
     path: declarative/apps/monitoring-extras
     namespace: monitoring
     project: default
+
+  # kro ResourceGraphDefinitions: the platform's self-service API (WebApp,
+  # AppBD, PostgresInstance, Application). The single source of truth - this
+  # replaces both myLab/03-kro/00-abstract and the `platform` repo's rgds/.
+  # Wave 1: needs the kro chart (wave 0). Stays Progressing until kro reports
+  # every RGD Active, which holds back wave 2 until the generated CRDs exist.
+  # Cluster-scoped objects, so `namespace` only matters to Argo CD's UI.
+  kro-rgds:
+    enabled: true
+    wave: 1
+    path: declarative/apps/kro-rgds
+    namespace: kro
+    project: default
+
+  # Demo instances of those RGDs (myLab README step 8). Off by default: they
+  # are walkthrough material and would otherwise create a namespace, two
+  # Postgres StatefulSets and three ingresses on every cluster.
+  # SkipDryRunOnMissingResource: the instance kinds only exist once kro has
+  # accepted each RGD, so a dry run before that would fail the whole sync.
+  kro-instances:
+    enabled: false
+    wave: 2
+    path: declarative/apps/kro-instances
+    namespace: default
+    project: default
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
