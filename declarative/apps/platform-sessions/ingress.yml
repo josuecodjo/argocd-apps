@@ -1,0 +1,27 @@
+---
+# The host is literal: plain-manifest apps are not templated, so this does not
+# follow global.dnsName. Change it with the cluster's domain.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: platform-sessions
+  labels:
+    app: platform-sessions
+    team: platform
+  annotations:
+    cert-manager.io/cluster-issuer: local-cluster-issuer
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [sessions.prod.lab]
+      secretName: platform-sessions-tls
+  rules:
+    - host: sessions.prod.lab
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: platform-sessions
+                port: {name: http}
