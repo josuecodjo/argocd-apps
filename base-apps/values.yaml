@@ -408,6 +408,14 @@ apps:
     namespace: default
     project: default
 
+  # The platform-sessions web app (cgi-dsoa/platform-sessions, web/).
+  platform-sessions:
+    enabled: true
+    wave: 2
+    path: declarative/apps/platform-sessions
+    namespace: platform-sessions
+    project: default
+
   # Blogging platform used as a plain-manifest example.
   ghost:
     enabled: true

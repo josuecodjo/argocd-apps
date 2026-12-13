@@ -1,0 +1,60 @@
+---
+# The DreamTeam platform-sessions web app: every session, its outcomes, and an
+# interactive (simulated) demo player. Static files served by unprivileged nginx.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: platform-sessions
+  labels:
+    app: platform-sessions
+    team: platform
+    env: prod
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: platform-sessions
+  template:
+    metadata:
+      labels:
+        app: platform-sessions
+        team: platform
+        env: prod
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          # Pinned tag (disallow-latest-tag). Bump after pushing a web-v* tag in platform-sessions.
+          image: josuecodjo/platform-sessions-web:0.1.0
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            # nginx needs writable cache/pid paths with a read-only root.
+            - { name: tmp, mountPath: /tmp }
+            - { name: cache, mountPath: /var/cache/nginx }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: cache, emptyDir: {} }
